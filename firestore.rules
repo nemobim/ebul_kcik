@@ -2,22 +2,37 @@ rules_version = '2';
 
 // 이불뚫고 지붕킥 Firestore Security Rules
 //
-// 주의: 현재 앱은 Firebase Auth를 사용하지 않고 localStorage UUID로만 사용자를
-// 식별합니다. 따라서 request.auth 기반 소유권 검증이
-// 불가능하며, 아래 규칙은 "필드 형태/값 범위 검증"과 "변경 가능한 필드 제한"에
-// 집중합니다. 완전한 소유권 보장이 필요하면 Firebase Anonymous Auth 도입 후
-// userId == request.auth.uid 조건을 추가해야 합니다.
+// 사용자 식별: Firebase Anonymous Auth의 request.auth.uid (src/firebase/firebaseClient.ts).
+// 쓰기는 모두 로그인 상태를 요구하고, 작성자·공감자를 uid로 검증한다.
 //
-// 이 규칙으로 막을 수 있는 것: 필드 위조·스키마 오염, 핵심 필드 변조, 클라이언트 삭제,
-//   비현실적인 점수 주입, 형식에 맞지 않는 닉네임.
-// 이 규칙으로 막을 수 없는 것(인증 부재의 구조적 한계):
+// 이 규칙으로 막는 것: 미인증 쓰기, 타인 uid 사칭(작성·공감), 필드 위조·스키마 오염,
+//   핵심 필드 변조, 클라이언트 삭제, 비현실적인 점수 주입, 형식에 맞지 않는 닉네임,
+//   본인 글 공감, 같은 uid의 같은 반응 중복 증가, 타인 공감 기록 조회·목록 열람.
+// 이 규칙으로 막을 수 없는 것(익명 인증의 구조적 한계):
+//   - 저장소를 지우고 새 익명 계정을 만드는 방식의 반복 작성·공감
 //   - 상한 이내 점수의 자작 기록 등록 (직접 API 호출)
-//   - 타인 userId 사칭, 공감 수 부풀리기
 //   - 요청 빈도 제한 (→ App Check / Cloud Functions 집계 필요)
-//   자세한 내용과 대응 계획은 docs/ROADMAP.md Phase 4 참고.
+//   - 익명 인증 도입 전(userId = localStorage UUID) 작성된 글은 원작성자를 uid로 식별할 수 없다
+//   자세한 내용은 docs/DEVELOPMENT.md §7 참고.
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function reactionPath(contentId) {
+      return /databases/$(database)/documents/userReactions/$(request.auth.uid + '_' + contentId);
+    }
+
+    // 같은 요청(트랜잭션)에서 내 공감 기록의 해당 반응이 새로 true가 됐는지.
+    // contents의 공감 수 증가를 userReactions 기록과 묶어 1인 1반응을 강제한다.
+    function isNewReaction(contentId, reaction) {
+      let path = reactionPath(contentId);
+      return getAfter(path).data.get(reaction, false) == true
+        && !(exists(path) && get(path).data.get(reaction, false) == true);
+    }
 
     // 허용된 worryLabel 9종 (PRD §4)
     function isValidWorryLabel(label) {
@@ -43,14 +58,15 @@ service cloud.firestore {
 
       // 신규 점수 저장 (useSaveScore)
       allow create: if
-        request.resource.data.keys().hasOnly(
+        isSignedIn()
+        && request.resource.data.keys().hasOnly(
           ['id', 'user', 'userId', 'score', 'worryLabel', 'content', 'createdAt', 'reactions', 'reactionTotal']
         )
         && request.resource.data.id == contentId
+        // 문서 ID는 {uid}_{timestamp} 형식 (src/api/firebaseApi.ts useSaveScore)
+        && contentId.matches(request.auth.uid + '_[0-9]{1,16}')
+        && request.resource.data.userId == request.auth.uid
         && isValidNickname(request.resource.data.user)
-        && request.resource.data.userId is string
-        && request.resource.data.userId.size() >= 1
-        && request.resource.data.userId.size() <= 64
         && isPlausibleScore(request.resource.data.score)
         && isValidWorryLabel(request.resource.data.worryLabel)
         && request.resource.data.content is string
@@ -66,19 +82,24 @@ service cloud.firestore {
       // 공감 반응 증가만 허용 (useReactToContent)
       // score/userId/user/content/worryLabel/id/createdAt 등 핵심 필드는 변경 불가
       allow update: if
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'reactionTotal'])
+        isSignedIn()
+        && resource.data.userId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'reactionTotal'])
         && request.resource.data.reactionTotal == resource.data.reactionTotal + 1
         && request.resource.data.reactions.keys().hasOnly(['shock', 'laugh', 'sad'])
         && (
           (request.resource.data.reactions.shock == resource.data.reactions.shock + 1
             && request.resource.data.reactions.laugh == resource.data.reactions.laugh
-            && request.resource.data.reactions.sad == resource.data.reactions.sad)
+            && request.resource.data.reactions.sad == resource.data.reactions.sad
+            && isNewReaction(contentId, 'shock'))
           || (request.resource.data.reactions.laugh == resource.data.reactions.laugh + 1
             && request.resource.data.reactions.shock == resource.data.reactions.shock
-            && request.resource.data.reactions.sad == resource.data.reactions.sad)
+            && request.resource.data.reactions.sad == resource.data.reactions.sad
+            && isNewReaction(contentId, 'laugh'))
           || (request.resource.data.reactions.sad == resource.data.reactions.sad + 1
             && request.resource.data.reactions.shock == resource.data.reactions.shock
-            && request.resource.data.reactions.laugh == resource.data.reactions.laugh)
+            && request.resource.data.reactions.laugh == resource.data.reactions.laugh
+            && isNewReaction(contentId, 'sad'))
         );
 
       // 삭제 기능 미구현: 클라이언트 삭제 금지 (운영자는 콘솔에서 처리)
@@ -86,15 +107,27 @@ service cloud.firestore {
     }
 
     // ---- userReactions 컬렉션 ----
-    // 문서 ID: {userId}_{contentId}, 필드: { shock?: true, laugh?: true, sad?: true }
+    // 문서 ID: {uid}_{contentId}, 필드: { shock?: true, laugh?: true, sad?: true }
     match /userReactions/{reactionId} {
-      allow read: if true;
+      function isOwnReactionDoc() {
+        return isSignedIn() && reactionId.matches(request.auth.uid + '_.+');
+      }
 
-      allow create, update: if
-        request.resource.data.keys().hasOnly(['shock', 'laugh', 'sad'])
-        && (!('shock' in request.resource.data) || request.resource.data.shock == true)
-        && (!('laugh' in request.resource.data) || request.resource.data.laugh == true)
-        && (!('sad' in request.resource.data) || request.resource.data.sad == true);
+      function hasOnlyTrueFlags() {
+        return request.resource.data.keys().hasOnly(['shock', 'laugh', 'sad'])
+          && (!('shock' in request.resource.data) || request.resource.data.shock == true)
+          && (!('laugh' in request.resource.data) || request.resource.data.laugh == true)
+          && (!('sad' in request.resource.data) || request.resource.data.sad == true);
+      }
+
+      // 본인 기록만 단건 조회 가능 (목록 조회로 다른 사용자의 공감 이력을 열람하지 못하게 함)
+      allow get: if isOwnReactionDoc();
+      allow list: if false;
+
+      allow create: if isOwnReactionDoc() && hasOnlyTrueFlags();
+      // 이미 누른 반응은 지울 수 없음 (지웠다가 다시 눌러 공감 수를 부풀리는 것 방지)
+      allow update: if isOwnReactionDoc() && hasOnlyTrueFlags()
+        && request.resource.data.diff(resource.data).removedKeys().size() == 0;
 
       allow delete: if false;
     }

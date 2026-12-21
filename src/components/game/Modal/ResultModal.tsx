@@ -6,7 +6,7 @@ import { session } from '../../../utils/session'
 import { toast } from '../../../utils/toast'
 import { worryImage } from '../../../utils/worry'
 
-const ResultModal = ({ gameState, initGame, nickname, uniqueId }: { gameState: TGameState; initGame: () => void; nickname: string; uniqueId: string }) => {
+const ResultModal = ({ gameState, initGame, nickname }: { gameState: TGameState; initGame: () => void; nickname: string }) => {
   const navigate = useNavigate()
   const { mutate: saveScore, isPending } = useSaveScore()
 
@@ -15,15 +15,12 @@ const ResultModal = ({ gameState, initGame, nickname, uniqueId }: { gameState: T
 
   /**게임 점수 저장 */
   const saveTheScore = async () => {
-    if (!nickname || !uniqueId || !gameState.worryLabel || !gameState.content || gameState.score == null) return toast('게임 과정 중 오류가 발생했습니다. 다시 시도해주세요.')
-
-    //고유 ID와 현재 시간을 조합하여 고유 문서 ID 생성
-    const docId = `${uniqueId}_${Date.now()}`
+    if (!nickname || !gameState.worryLabel || !gameState.content || gameState.score == null) return toast('게임 과정 중 오류가 발생했습니다. 다시 시도해주세요.')
 
     saveScore(
-      { nickname, uniqueId, gameState, docId },
+      { nickname, gameState },
       {
-        onSuccess: () => {
+        onSuccess: docId => {
           navigate('/ranking')
           session.setLastPlayId(docId) //게임 플레이 여부와 가장 최근 게임 아이디 저장
         },

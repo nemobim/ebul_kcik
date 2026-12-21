@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import blanket from '../../assets/game/result/blanket.png'
+import { ensureSignedIn } from '../../firebase/firebaseClient'
 import { useModal } from '../../hook/useModal'
 import { TGameState } from '../../types/game'
 import { preloadImages } from '../../utils/preloadImages'
 import { getResultStage, resultStage } from '../../utils/rank'
 import ResultModal from './Modal/ResultModal'
 
-const GameResult = ({ gameState, initGame, nickname, uniqueId }: { gameState: TGameState; initGame: () => void; nickname: string; uniqueId: string }) => {
+const GameResult = ({ gameState, initGame, nickname }: { gameState: TGameState; initGame: () => void; nickname: string }) => {
   const { showModal, Modal } = useModal()
   const [stage, setStage] = useState(0)
   const [isFirstFrameReady, setIsFirstFrameReady] = useState(false)
@@ -36,6 +37,12 @@ const GameResult = ({ gameState, initGame, nickname, uniqueId }: { gameState: TG
     }
   }, [])
 
+  // 결과 연출이 도는 동안 익명 로그인을 미리 끝내 저장 버튼 반응을 빠르게 한다.
+  // 여기서 실패해도 저장 시 다시 시도하고, 그때의 오류를 사용자에게 안내한다.
+  useEffect(() => {
+    ensureSignedIn().catch(() => {})
+  }, [])
+
   // unmount 시 진행 중인 타이머 정리 (언마운트 후 setStage/showModal 방지)
   useEffect(() => {
     const pending = timers.current
@@ -59,7 +66,7 @@ const GameResult = ({ gameState, initGame, nickname, uniqueId }: { gameState: TG
   const showResultModal = () => {
     timers.current.push(
       setTimeout(() => {
-        showModal(<ResultModal gameState={gameState} initGame={initGame} nickname={nickname} uniqueId={uniqueId} />)
+        showModal(<ResultModal gameState={gameState} initGame={initGame} nickname={nickname} />)
       }, 1000),
     )
   }

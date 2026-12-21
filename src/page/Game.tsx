@@ -14,7 +14,6 @@ const Game = () => {
   const [step, setStep] = useState(0)
 
   const nickname = session.getNickname()
-  const uniqueId = session.getUniqueId()
 
   //게임 상태 관리
   const [gameState, setGameState] = useState<TGameState>({
@@ -36,16 +35,16 @@ const Game = () => {
   }, [])
 
   useEffect(() => {
-    if (!nickname || !uniqueId) {
+    if (!nickname) {
       navigate('/')
       return
     }
 
     setGameState(prev => ({ ...prev, user: nickname }))
-  }, [navigate, nickname, uniqueId])
+  }, [navigate, nickname])
 
-  // 닉네임이 없거나 고유 ID가 없으면 홈으로 이동
-  if (!nickname || !uniqueId) return <Navigate to="/" />
+  // 닉네임이 없으면 홈으로 이동 (사용자 식별은 저장 시점의 Firebase 익명 로그인 uid로 한다)
+  if (!nickname) return <Navigate to="/" />
 
   /**게임 스텝
    * 0: 고민 적기
@@ -57,7 +56,7 @@ const Game = () => {
       case 1:
         return <KickEbul handleNextStep={handleNextStep} setGameState={setGameState} />
       case 2:
-        return <GameResult gameState={gameState} initGame={initGame} nickname={nickname} uniqueId={uniqueId} />
+        return <GameResult gameState={gameState} initGame={initGame} nickname={nickname} />
       default:
         return <WorryDump handleNextStep={handleNextStep} setGameState={setGameState} />
     }

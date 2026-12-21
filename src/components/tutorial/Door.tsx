@@ -42,11 +42,6 @@ const Door = ({ handleNextStep }: { handleNextStep: () => void }) => {
     setRoomName(session.getNickname() || '')
   }, [])
 
-  /**입장시 고유 아이디 생성 */
-  useEffect(() => {
-    session.ensureUniqueId()
-  }, [])
-
   // 열린 문 이미지는 클릭 직후 1초만 보이므로 미리 받아 둔다 (튜토리얼 직접 진입 대비)
   useEffect(() => {
     preloadImages([doorOpen])
