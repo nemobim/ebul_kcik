@@ -1,4 +1,25 @@
-@import url('https://fastly.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css');
+/*
+ * Galmuri 폰트 self-host (galmuri 패키지, SIL OFL 1.1)
+ * 외부 CDN 요청 체인을 없애기 위해 실제로 쓰는 3종(Galmuri11 Regular/Bold, Galmuri9)만 번들에 포함한다.
+ */
+@font-face {
+  font-family: Galmuri11;
+  font-weight: 400;
+  font-display: swap;
+  src: url('galmuri/dist/Galmuri11.woff2') format('woff2');
+}
+@font-face {
+  font-family: Galmuri11;
+  font-weight: 700;
+  font-display: swap;
+  src: url('galmuri/dist/Galmuri11-Bold.woff2') format('woff2');
+}
+@font-face {
+  font-family: Galmuri9;
+  font-weight: 400;
+  font-display: swap;
+  src: url('galmuri/dist/Galmuri9.woff2') format('woff2');
+}
 
 @tailwind base;
 @tailwind components;
