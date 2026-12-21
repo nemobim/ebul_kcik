@@ -58,7 +58,15 @@ const Content = () => {
                   className="w-full rounded-lg border-[3px] border-black bg-white py-2 pr-2 text-left text-sm"
                 >
                   <div className="flex items-center justify-between">
-                    <img src={worryImage[content.worryLabel].img} className="w-[90%] max-w-[4rem]" alt={content.worryLabel} />
+                    <img
+                      src={worryImage[content.worryLabel].img}
+                      width={77}
+                      height={77}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-auto w-[90%] max-w-[4rem]"
+                      alt={content.worryLabel}
+                    />
                     <div className="text-right text-main3">
                       <p>{content?.reactionTotal}☺</p>
                       <p>{content?.score}m</p>

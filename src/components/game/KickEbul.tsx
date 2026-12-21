@@ -3,6 +3,7 @@ import { twMerge } from 'tailwind-merge'
 import ebulUser from '../../assets/game/game.webp'
 import hitEffect from '../../assets/game/kick.svg'
 import { TEffect, TGameState } from '../../types/game'
+import { preloadImages } from '../../utils/preloadImages'
 import { SCORE_MULTIPLIER } from '../../utils/rank'
 import CountCombo from './CountCombo'
 
@@ -24,14 +25,10 @@ const KickEbul = ({ handleNextStep, setGameState }: { handleNextStep: () => void
   // 배경 이미지를 디코딩한 뒤 시작 버튼 활성화 (느린 네트워크에서 빈 배경으로 시작 방지)
   useEffect(() => {
     let cancelled = false
-    const img = new Image()
-    img.src = ebulUser
-    img
-      .decode()
-      .catch(() => {}) // 디코드 실패해도 게임 진행은 막지 않음
-      .finally(() => {
-        if (!cancelled) setIsBgReady(true)
-      })
+    // 디코드 실패해도 게임 진행은 막지 않음 (preloadImages는 항상 resolve)
+    preloadImages([ebulUser]).then(() => {
+      if (!cancelled) setIsBgReady(true)
+    })
     return () => {
       cancelled = true
     }

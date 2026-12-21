@@ -3,12 +3,14 @@ import { twMerge } from 'tailwind-merge'
 import blanket from '../../assets/game/result/blanket.png'
 import { useModal } from '../../hook/useModal'
 import { TGameState } from '../../types/game'
+import { preloadImages } from '../../utils/preloadImages'
 import { getResultStage, resultStage } from '../../utils/rank'
 import ResultModal from './Modal/ResultModal'
 
 const GameResult = ({ gameState, initGame, nickname, uniqueId }: { gameState: TGameState; initGame: () => void; nickname: string; uniqueId: string }) => {
   const { showModal, Modal } = useModal()
   const [stage, setStage] = useState(0)
+  const [isFirstFrameReady, setIsFirstFrameReady] = useState(false)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight) // 회전·리사이즈 대응
   const targetStage = getResultStage(gameState.score) // 점수에 따른 목표 stage
 
@@ -21,13 +23,17 @@ const GameResult = ({ gameState, initGame, nickname, uniqueId }: { gameState: TG
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  // stage 전환 깜빡임 방지를 위해 결과 이미지(stage 5장 + blanket)를 미리 디코딩
+  // 첫 프레임(stage1 + blanket)이 준비된 뒤 비행 연출을 시작하고,
+  // 나머지 stage는 전환 깜빡임 방지를 위해 이어서 미리 디코딩한다
   useEffect(() => {
-    ;[...resultStage, blanket].forEach(src => {
-      const img = new Image()
-      img.src = src
-      img.decode().catch(() => {})
+    let cancelled = false
+    preloadImages([resultStage[0], blanket]).then(() => {
+      if (!cancelled) setIsFirstFrameReady(true)
     })
+    preloadImages(resultStage.slice(1))
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   // unmount 시 진행 중인 타이머 정리 (언마운트 후 setStage/showModal 방지)
@@ -68,19 +74,23 @@ const GameResult = ({ gameState, initGame, nickname, uniqueId }: { gameState: TG
       }
     >
       <img
-        key={stage}
+        key={`stage-${stage}`}
         src={resultStage[stage]}
         alt="background"
         className="animate-stage-fade absolute left-0 top-0 h-full w-full object-cover"
         style={{ objectFit: 'contain' }}
       />
-      <img
-        key={stage}
-        src={blanket}
-        alt="blanket"
-        onAnimationEnd={handleAnimationEnd}
-        className={twMerge('absolute bottom-0 left-1/2', stage === targetStage ? 'animate-blanket-stop' : 'animate-blanket')}
-      />
+      {isFirstFrameReady && (
+        <img
+          key={`blanket-${stage}`}
+          src={blanket}
+          width={137}
+          height={84}
+          alt="blanket"
+          onAnimationEnd={handleAnimationEnd}
+          className={twMerge('absolute bottom-0 left-1/2', stage === targetStage ? 'animate-blanket-stop' : 'animate-blanket')}
+        />
+      )}
       {Modal}
     </div>
   )

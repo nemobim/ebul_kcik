@@ -1,8 +1,9 @@
-import { Dispatch, SetStateAction, useState } from 'react'
+import { Dispatch, SetStateAction, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { twMerge } from 'tailwind-merge'
 import close from '../../../assets/game/write/close.png'
 import { TGameState, TWorryContent, TworryLabel } from '../../../types/game'
+import { preloadImages } from '../../../utils/preloadImages'
 import { WORRY_LIST } from '../../../utils/worry'
 
 const WorryContentModal = ({
@@ -38,6 +39,11 @@ const WorryContentModal = ({
       content: worryContent?.content,
     },
   })
+
+  // 카테고리 선택 시 배경 패턴이 늦게 깔리지 않도록 9종을 미리 받아 둔다
+  useEffect(() => {
+    preloadImages(WORRY_LIST.map(({ bgImg }) => bgImg))
+  }, [])
 
   /** 입력 글자 수 (카운터 표시용) */
   const contentLength = watch('content')?.length ?? 0
@@ -76,7 +82,7 @@ const WorryContentModal = ({
         <div className="my-4 grid grid-cols-3 gap-6 xs:gap-8">
           {WORRY_LIST.map(worry => (
             <button key={worry.id} type="button" onClick={() => handleWorrySelect(worry)} className={twMerge(selectedWorry?.label === worry.label && 'font-semibold text-main3')}>
-              <img src={worry.img} alt={worry.label} className="h-auto w-full" />
+              <img src={worry.img} width={77} height={77} alt={worry.label} className="h-auto w-full" />
               <p className="text-sm">{worry.label}</p>
             </button>
           ))}
