@@ -47,8 +47,8 @@
 ### Frontend
 
 - React 18.3.1
-- TypeScript 5.5.3
-- Vite 7
+- TypeScript 6
+- Vite 8
 - TanStack Query
 - React Router DOM
 - Tailwind CSS

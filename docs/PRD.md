@@ -49,7 +49,7 @@ flowchart TD
 
 ### 2.2 게임 진입 가드
 
-- `nickname`, `uniqueId` 없으면 `/game` 접근 시 `/`로 리다이렉트
+- `nickname` 없으면 `/game` 접근 시 `/`로 리다이렉트 (사용자 식별은 저장·공감 시점의 Firebase 익명 로그인 uid)
 - 핵심 파일: `src/page/Game.tsx` (세션 조회는 `src/utils/session.ts`)
 
 ---
@@ -60,9 +60,9 @@ flowchart TD
 
 | 기능           | 상세                                                       | 파일                                          |
 | -------------- | ---------------------------------------------------------- | --------------------------------------------- |
-| 스플래시       | Lottie 애니메이션, 완료 시 `/tutorials` 이동               | `src/page/Splash.tsx`                         |
+| 스플래시       | Lottie 애니메이션(배경 로드 후 재생), 재생 중 튜토리얼 이미지 선로딩, 완료 시 `/tutorials` 이동 | `src/page/Splash.tsx`                         |
 | 닉네임 등록    | 한글만, 최대 5자, `session.setNickname()`으로 저장         | `src/components/game/Modal/RoomNameModal.tsx` |
-| 유저 ID        | `session.ensureUniqueId()` — `crypto.randomUUID()` 1회 생성 | `src/components/tutorial/Door.tsx`            |
+| 유저 ID        | Firebase Anonymous Auth uid — `ensureSignedIn()`이 저장·공감 전 로그인 보장 | `src/firebase/firebaseClient.ts`              |
 | 튜토리얼 3단계 | Door → Room → Bed, 타자기 효과 대사                        | `src/page/Tutorials.tsx`                      |
 
 ### 3.2 게임
@@ -74,7 +74,7 @@ flowchart TD
 | 입력 방식   | `onPointerDown` + 키보드(Space/Enter) 대체 입력, 타격 시 `navigator.vibrate` 햅틱 | `src/components/game/KickEbul.tsx`                |
 | 타격 피드백 | hit SVG 이펙트, 콤보 카운트(10회 burst), 20/30/50 milestone 문구, 실시간 거리(m)  | `src/components/game/CountCombo.tsx`              |
 | 결과 연출   | 점수별 5단계 stage, 이불 fly/stop + stage crossfade, 회전·리사이즈 대응           | `src/components/game/GameResult.tsx`              |
-| 점수 저장   | Firestore `contents` 컬렉션, docId = `{uniqueId}_{timestamp}`                     | `src/components/game/Modal/ResultModal.tsx`       |
+| 점수 저장   | Firestore `contents` 컬렉션, docId = `{uid}_{timestamp}`                          | `src/api/firebaseApi.ts` `useSaveScore`           |
 | 재도전      | 고민 유지, step 1(연타)로 복귀                                                    | `src/page/Game.tsx` `initGame()`                  |
 
 ### 3.3 소셜
@@ -158,7 +158,6 @@ SCORE_MULTIPLIER = 3
 | 키         | 타입   | 용도                             |
 | ---------- | ------ | -------------------------------- |
 | `nickname` | string | 사용자 닉네임                    |
-| `uniqueId` | string | UUID, Firestore userId           |
 | `isPlay`   | string | 최근 플레이 docId (내 순위 조회) |
 
 접근은 모두 `src/utils/session.ts`를 통해 이루어집니다.
@@ -167,9 +166,9 @@ SCORE_MULTIPLIER = 3
 
 ```typescript
 {
-  id: string // {uniqueId}_{timestamp}
+  id: string // {uid}_{timestamp}
   user: string // 닉네임
-  userId: string // uniqueId
+  userId: string // Firebase 익명 로그인 uid (도입 전 문서는 localStorage UUID)
   score: number // 거리(m)
   worryLabel: TworryLabel
   content: string // 고민 텍스트
@@ -196,13 +195,13 @@ SCORE_MULTIPLIER = 3
 ### 7.1 현재 구현됨
 
 - Firebase Firestore 데이터 영속화
-- Firestore Security Rules 형상 관리(점수 상한·닉네임 형식 검증 포함) + 에뮬레이터 Rules 테스트 25케이스
-- 배포 보안 헤더(`vercel.json`) 및 CSP Report-Only
+- Firestore Security Rules 형상 관리(익명 인증 uid·점수 상한·닉네임 형식 검증 포함) + 에뮬레이터 Rules 테스트 42케이스
+- 배포 보안 헤더(`vercel.json`) 및 CSP 차단 모드, Firebase Anonymous Auth 기반 작성자·공감자 uid 검증
 - 잘못된 문서 격리(`parseGameContent`) — 비정상 데이터가 UI 오류로 번지지 않음
 - TanStack React Query 캐싱(staleTime 10분) 및 저장 후 캐시 무효화
 - react-error-boundary 전역 에러 처리 + 쿼리 실패 재시도 UI
 - 접근성: 모달 `role="dialog"`/`aria-modal`/ESC/focus trap, 게임 영역 키보드 입력, `prefers-reduced-motion`, 폼 label·글자 수 카운터
-- 성능: 라우트 lazy(Rank/Content/SpecialThanks) + 게임 step lazy(KickEbul/GameResult), 결과 이미지 사전 디코딩
+- 성능: 라우트 lazy + 게임 step lazy, 이미지 인라인 제거·화면별 사전 로딩·크기 지정, 스플래시 배경 HTML 프리로드, 폰트 self-host, 목록 이미지 lazy load
 - 우클릭 방지 (게임 UX)
 - Vercel SPA rewrite (`vercel.json`), GitHub Actions CI(lint·build·test·rules)
 
@@ -212,13 +211,8 @@ SCORE_MULTIPLIER = 3
 | ----------------------------- | ------------------------------------------------------------------------ |
 | 오디오 (BGM/SFX)              | 미구현 (→ [AUDIO.md](./AUDIO.md))                                        |
 | Firebase Analytics            | 초기화 제거됨 (Firestore만 초기화)                                        |
-| 목록 이미지 lazy load         | 미구현 (`loading="lazy"` 없음 — 결과 stage 사전 디코딩·route lazy만 적용) |
-| 이미지 로딩 타이밍            | 모바일에서 이미지가 순차적으로 나타나고 레이아웃이 밀림 (→ [ISSUE-IMAGE-LOADING.md](./ISSUE-IMAGE-LOADING.md)) |
-| 메인 chunk 분할               | 미구현 (1,032KB, 500KB 경고 지속)                                         |
 | PWA / 오프라인                | 미구현                                                                    |
-| Firebase Auth                 | 미구현 (localStorage UUID 기반, Rules에서 소유권 검증 불가)               |
-| 요청 빈도 제한 / App Check    | 도입하지 않음(개인 프로젝트 규모 판단) — 상한 이내 자작 기록·공감 부풀리기 차단 불가 |
-| CSP enforce                   | Report-Only 상태 (배포 검증 후 전환 필요)                                 |
+| 요청 빈도 제한 / App Check    | 도입하지 않음(개인 프로젝트 규모 판단) — 새 익명 계정을 만드는 방식의 반복 작성·공감은 차단 불가 |
 | UGC 신고·숨김·삭제 절차       | 미구현 (클라이언트 delete 차단, 운영자 콘솔 수동 처리)                    |
 | 개인정보 안내                 | 작성 화면 공개 안내 문구만 존재 — 별도 정책 페이지 없음                   |
 | 결과 연출 skip                | 미구현 (blanket-stop 후 1초 delay 고정)                                   |

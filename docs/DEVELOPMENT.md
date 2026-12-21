@@ -1,12 +1,12 @@
 # DEVELOPMENT — 개발 및 검증 가이드
 
-> 최종 검증일: **2026-09-16**
+> 최종 검증일: **2026-12-21**
 
 ## 1. 요구 환경
 
-- Node.js: lockfile의 Vite 7.3.2 기준 `^20.19.0 || >=22.12.0` (CI는 Node 20 사용)
-- pnpm: `package.json`의 `packageManager` 필드(`pnpm@10.12.4`) 기준
-- Java 17 이상: Firestore 에뮬레이터(`pnpm run test:rules`) 실행용
+- Node.js: `package.json` `engines` 기준 22 이상 (CI는 Node 24 사용)
+- pnpm: `package.json`의 `packageManager` 필드(`pnpm@10.12.4`) 기준. npm/yarn은 사용하지 않음(lockfile은 `pnpm-lock.yaml`만 유지)
+- Java 21 이상: Firestore 에뮬레이터(`pnpm run test:rules`) 실행용 (CI는 Temurin 25)
 - Firebase 프로젝트와 Firestore
 
 ---
@@ -64,28 +64,26 @@ VITE_MEASUREMENT_ID=
 
 ## 5. 현재 검증 상태
 
-2026-09-16, 로컬(`pnpm@10.12.4`, Node 20 계열, Temurin JDK 17) 기준:
+2026-12-21, 로컬(`pnpm@10.12.4`, Node 24) 기준:
 
 | 검사                  | 결과                                                     |
 | --------------------- | -------------------------------------------------------- |
 | `pnpm run lint`       | 성공. 0 error, 0 warning                                  |
-| `pnpm run build`      | 성공. 메인 chunk 1,032.17KB (gzip 480.61KB) — 500KB 초과 경고 |
-| `pnpm run test`       | 성공. 2 파일, 5 테스트 통과                               |
-| `pnpm run test:rules` | 성공. 25 케이스 통과 (0 failed)                           |
+| `pnpm run build`      | 성공. 메인 chunk 473.71KB (gzip 150.04KB)                 |
+| `pnpm run test`       | 성공. 5 파일, 18 테스트 통과                              |
+| `pnpm run test:rules` | 로컬 미실행(Java 미설치) — CI `rules-test` job에서 검증    |
 
 빌드 산출물 주요 chunk:
 
-| chunk              | 크기       | gzip     |
-| ------------------ | ---------- | -------- |
-| `index-*.js`       | 1,032.17KB | 480.61KB |
-| `firebaseApi-*.js` | 288.45KB   | 91.06KB  |
-| `rank-*.js`        | 19.86KB    | 14.38KB  |
-| `SpecialThanks-*.js` | 13.58KB  | 5.93KB   |
-| `Content-*.js`     | 12.76KB    | 7.93KB   |
-| `KickEbul-*.js`    | 6.17KB     | 2.75KB   |
-| `index-*.css`      | 23.58KB    | 5.53KB   |
+| chunk                | 크기     | gzip     |
+| -------------------- | -------- | -------- |
+| `index-*.js`         | 473.71KB | 150.04KB |
+| `firebaseApi-*.js`   | 581.92KB | 174.18KB |
+| `SpecialThanks-*.js` | 13.41KB  | 5.87KB   |
+| `KickEbul-*.js`      | 5.31KB   | 2.30KB   |
+| `index-*.css`        | 22.42KB  | 5.58KB   |
 
-> 메인 chunk 경고는 번들 분할 관련 잔여 항목으로, 동작 오류는 아닙니다. 주요 구성 요소는 `splash.json`(372KB) + `lottie-web`입니다. ([ROADMAP.md](./ROADMAP.md) 「성능 잔여 항목」)
+> `firebaseApi` chunk(Firestore + Auth)는 랭킹·모아보기·게임 결과에서만 지연 로드되며 500KB 경고 대상이지만 첫 화면에는 포함되지 않습니다. 메인 chunk는 2026-09-16 대비 1,032KB → 474KB로 줄었습니다(splash.json 내장 PNG 분리, `lottie_light` 사용, 이미지 인라인 제거).
 
 완료 기준은 `pnpm install --frozen-lockfile && pnpm run lint && pnpm run build && pnpm run test` 모두 성공입니다. Rules를 수정했다면 `pnpm run test:rules`까지 포함합니다.
 
@@ -107,13 +105,14 @@ firebase login          # 최초 1회
 pnpm run deploy:rules   # rules 테스트 통과 시에만 배포
 ```
 
-`deploy:rules`는 에뮬레이터 테스트(25케이스)를 먼저 돌리고 통과할 때만 `firebase deploy --only firestore:rules`를 실행합니다. 검증되지 않은 규칙이 production에 올라가는 것을 막기 위한 구성입니다.
+`deploy:rules`는 에뮬레이터 테스트(42케이스)를 먼저 돌리고 통과할 때만 `firebase deploy --only firestore:rules`를 실행합니다. 검증되지 않은 규칙이 production에 올라가는 것을 막기 위한 구성입니다.
 
-Rules 테스트: `pnpm run test:rules`가 `firebase emulators:exec --only firestore --project demo-ebul`로 에뮬레이터를 띄우고 `test/firestore.rules.test.mjs`(`@firebase/rules-unit-testing`)를 실행합니다. 로컬 Java 런타임이 필요하며, 현재 16개 케이스가 다음을 검증합니다.
+Rules 테스트: `pnpm run test:rules`가 `firebase emulators:exec --only firestore --project demo-ebul`로 에뮬레이터를 띄우고 `test/firestore.rules.test.mjs`(`@firebase/rules-unit-testing`)를 실행합니다. 로컬 Java 런타임이 필요하며, 현재 42개 케이스가 다음을 검증합니다(인증 사용자는 `authenticatedContext`로 흉내 냄).
 
-- `contents` create: 정상 저장, 음수·소수점·상한(3000m) 초과 score 거부, 미허용 worryLabel·content 500자 초과 거부, 닉네임 규칙(한글 1~5자) 위반 거부, userId 64자 초과 거부, 초기 reactionTotal ≠ 0·id ≠ docId·정의되지 않은 필드 거부
-- `contents` update/delete: 공감 +1 허용, reactionTotal 누락·score·userId 변경 거부, 클라이언트 삭제 거부
-- `userReactions`: `true` 기록 허용, `false`·미허용 키 거부
+- `contents` create: 정상 저장, 미인증·userId 사칭·타인 uid 접두/형식 위반 문서 ID 거부, 음수·소수점·상한(3000m) 초과 score 거부, 미허용 worryLabel·content 500자 초과 거부, 닉네임 규칙(한글 1~5자) 위반 거부, 초기 reactionTotal ≠ 0·id ≠ docId·정의되지 않은 필드 거부
+- `contents` read: 미인증 조회 허용
+- `contents` update/delete: 공감 기록과 함께 +1 허용, 같은 반응 중복·본인 글·미인증·기록 없는 증가·타인 uid 기록 거부, reactionTotal 누락·score·userId 변경 거부, 클라이언트 삭제 거부
+- `userReactions`: 본인 기록 조회·작성 허용, 타인 기록 조회·목록 조회·타인 uid 접두·미인증 작성 거부, `false`·미허용 키·기존 반응 제거·삭제 거부
 
 ---
 
@@ -129,7 +128,8 @@ Rules 테스트: `pnpm run test:rules`가 `firebase emulators:exec --only firest
 | 의존성        | `react-router-dom` 6.30.6, `vite` 7.3.6으로 패치 (브라우저 영향 권고문 해소)                |
 | 배포 헤더     | `vercel.json`에 `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` 정의 — **다음 Vercel 배포 시 반영** |
 | HSTS          | Vercel 기본 응답에 이미 포함(`max-age=63072000; includeSubDomains; preload`). 저장소에서 별도 설정하지 않음 |
-| CSP           | `Content-Security-Policy-Report-Only`로 정의 (§7.4 절차로 enforce 전환) — 역시 배포 후 적용    |
+| CSP           | 2026-12-21 차단 모드(`Content-Security-Policy`)로 전환. 상세는 §7.5                          |
+| 인증          | 2026-12-21 Firebase Anonymous Auth 도입. Rules가 `request.auth.uid`로 작성자·공감자 검증 (§7.6) |
 | Firestore     | 점수 상한(3000m)·닉네임 형식 검증 추가, Rules 테스트 25케이스, **production 배포 완료**        |
 | CI            | `permissions: contents: read`로 GITHUB_TOKEN 최소 권한화, `pnpm audit --prod` 리포트 단계 추가 |
 | 패치 추적     | `.github/dependabot.yml` — npm·GitHub Actions 월 1회 업데이트 PR (minor/patch 묶음)          |
@@ -166,21 +166,36 @@ pnpm audit           # 개발 도구 포함 전체
 | 항목                  | 판단                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------ |
 | App Check (reCAPTCHA) | 개인 프로젝트 규모에 과하다고 판단해 도입하지 않음. 자동화 스팸을 막지 못하는 상태는 유지됨 |
-| Anonymous Auth        | 현재 기능(작성·조회·공감)에는 소유권 검증이 필수가 아니어서 보류. **내 기록 삭제·신고 기능을 추가하면 선행 필수** |
+| 익명 계정 재생성 제한 | 저장소를 지우면 새 익명 uid가 발급되어 반복 작성·공감이 가능. 막으려면 App Check 또는 서버 측 빈도 제한이 필요 |
 
 대신 비용·스팸 최악의 경우에 대비해 **Firebase 콘솔에서 예산 알림을 설정**하는 것을 권장합니다(코드 변경 없음).
 Google Cloud 콘솔 → 결제 → 예산 및 알림 → 월 예산과 임계값(50/90/100%) 알림 등록.
 쓰기 폭주가 발생해도 요금이 조용히 누적되지 않고 메일로 감지됩니다.
 
-### 7.5 CSP를 enforce로 전환하는 절차
+### 7.5 CSP (차단 모드)
 
-현재 CSP는 위반 시 차단하지 않고 콘솔에만 보고하는 Report-Only 상태입니다.
+`vercel.json`의 `Content-Security-Policy`는 위반 시 리소스를 **차단**합니다. 허용 대상:
 
-1. 배포 후 실제 기기/브라우저에서 전체 흐름(스플래시 → 튜토리얼 → 게임 → 랭킹 → 모아보기) 실행
-2. DevTools 콘솔에 `Content Security Policy` 위반 보고가 없는지 확인
-3. 없으면 `vercel.json`의 헤더 키를 `Content-Security-Policy-Report-Only` → `Content-Security-Policy`로 변경
+| 지시어        | 값                                   | 이유                                                     |
+| ------------- | ------------------------------------ | -------------------------------------------------------- |
+| `script-src`  | `'self'`                             | 빌드 산출물에 인라인 스크립트 없음                        |
+| `style-src`   | `'self' 'unsafe-inline'`             | React `style` 속성·toast 인라인 스타일                   |
+| `font-src`    | `'self'`                             | Galmuri self-host (외부 CDN 없음)                         |
+| `img-src`     | `'self' data: blob:`                 | splash.json 내장 소형 PNG(data URI)                       |
+| `connect-src` | `'self' https://*.googleapis.com`    | Firestore, Firebase Auth(identitytoolkit·securetoken)     |
+| `worker-src`  | `'self' blob:`                       | canvas-confetti의 blob worker (`SpecialThanks`)          |
 
-> 주의: Lottie(`lottie-web`)는 애니메이션 JSON에 **expression이 포함된 경우에만** `eval`을 호출합니다. 현재 `splash.json`에는 expression이 없어 `script-src 'self'`로 충분하지만, expression이 있는 에셋을 추가하면 CSP에 걸립니다. 그 경우 `lottie_light` 빌드 사용을 검토하세요(`'unsafe-eval'` 추가는 권장하지 않음).
+배포 후 확인: Vercel Preview에서 전체 흐름(스플래시 → 튜토리얼 → 게임 저장 → 랭킹 → 모아보기 공감 → 제작후기 폭죽)을 실행하고 DevTools 콘솔에 `Content Security Policy` 위반이 없는지 확인합니다. 위반이 있으면 해당 지시어를 보완하거나, 급하면 헤더 키를 `Content-Security-Policy-Report-Only`로 되돌립니다.
+
+> Lottie는 `vite.config.ts` alias로 eval이 없는 `lottie_light` 빌드를 씁니다. expression이 들어간 애니메이션을 추가하면 light 빌드에서 동작하지 않으므로 에셋을 expression 없이 내보내야 합니다(`'unsafe-eval'` 추가는 권장하지 않음).
+
+### 7.6 Anonymous Auth 배포 순서
+
+1. **Firebase 콘솔 → Authentication → 로그인 방법 → 익명** 사용 설정 (안 하면 저장·공감이 `auth/admin-restricted-operation`으로 실패)
+2. 앱 배포(Vercel). 새 앱은 이전 규칙과도 호환되므로 규칙보다 먼저 배포해도 됩니다
+3. `pnpm run deploy:rules` (에뮬레이터 테스트 통과 후 배포)
+
+호환성: 익명 인증 도입 전 글(`userId` = localStorage UUID)은 그대로 조회·공감됩니다. 단 그 글의 원작성자를 uid로 식별할 수 없어, 원작성자가 자기 옛 글에 공감하는 것은 막지 못합니다. 규칙 배포 후에는 이전 버전 앱(캐시된 탭)의 저장·공감이 거부되며 새로고침하면 해소됩니다.
 
 ---
 
@@ -212,7 +227,7 @@ pnpm run build
 | job                   | 내용                                                             |
 | --------------------- | ---------------------------------------------------------------- |
 | `lint · build · test` | `pnpm install --frozen-lockfile` → `lint` → `build`(더미 env) → `test` → `pnpm audit --prod`(보고 전용) |
-| `firestore rules test`| Java 17(temurin) 설치 후 `pnpm run test:rules`                    |
+| `firestore rules test`| Java 25(temurin) 설치 후 `pnpm run test:rules`                    |
 
 `audit` 단계는 `continue-on-error: true`로 두어 빌드를 막지 않습니다. 알려진 Node 전용 권고문(§7.2)이 남아 있어 실패 처리하면 상시 red가 되기 때문이며, **새로 생긴 배포 의존성 취약점을 로그에서 확인하는 용도**입니다.
 
