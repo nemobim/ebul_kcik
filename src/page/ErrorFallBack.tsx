@@ -2,11 +2,7 @@ import type { FallbackProps } from 'react-error-boundary'
 import ErrorView from '../components/error/Error'
 
 const ErrorFallBack = ({ error, resetErrorBoundary }: FallbackProps) => {
-  console.log('에러사유:', error instanceof Error ? error.message : error)
-
-  //   useEffect(() => {
-  //     // 화면 에러 발생시 전송
-  //   }, [error])
+  console.error('에러사유:', error instanceof Error ? error.message : error)
 
   const goToHome = () => {
     window.location.href = '/'

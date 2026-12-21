@@ -78,11 +78,11 @@ ebul_kcik/
 │   │   └── scripts.ts           # 튜토리얼 대사
 │   ├── assets/                  # game/ tutorial/ rank/ lottie/ etc/ icon/
 │   └── styles/
-│       ├── index.css            # 글로벌, 버튼, 폰트(Galmuri CDN)
+│       ├── index.css            # 글로벌, 버튼, 폰트(Galmuri self-host)
 │       ├── animated.css         # keyframe + prefers-reduced-motion
 │       └── modal.css
 ├── test/
-│   └── firestore.rules.test.mjs # Firestore Rules 테스트 (에뮬레이터, 25 케이스)
+│   └── firestore.rules.test.mjs # Firestore Rules 테스트 (에뮬레이터, 42 케이스)
 ├── docs/                        # 프로젝트 문서
 ├── .github/workflows/ci.yml     # lint·build·test + rules test
 ├── firebase.json                # Firestore rules/indexes 경로
@@ -172,11 +172,9 @@ min-h-[100dvh] bg-gray-100
 | 키         | session API                                | 용도                              |
 | ---------- | ------------------------------------------ | --------------------------------- |
 | `nickname` | `getNickname` / `setNickname`               | 닉네임 (한글 5자 이내)            |
-| `uniqueId` | `getUniqueId` / `ensureUniqueId`            | UUID, Firestore `userId`          |
 | `isPlay`   | `getLastPlayId` / `setLastPlayId`           | 최근 플레이 docId (내 순위 조회)  |
-| —          | `hasIdentity`                               | 닉네임+UUID 보유 여부             |
 
-> 세션 값은 인증 수단이 아닙니다. 보안 경계는 Firestore Rules가 담당합니다.
+> 세션 값은 인증 수단이 아닙니다. 사용자 식별은 Firebase Anonymous Auth의 uid(`firebaseClient.ensureSignedIn`)로 하며, 저장·공감 직전에 로그인 상태를 보장합니다. 익명 인증 도입 전 쓰던 `uniqueId` 키는 더 이상 읽지 않습니다.
 
 ### 4.2 React Query 쿼리 키
 
@@ -270,10 +268,11 @@ sequenceDiagram
 
 ### 5.5 Security Rules 요약
 
-- `contents`: 누구나 read, create는 필드 화이트리스트·타입·길이 검증(닉네임 한글 1~5자, content ≤ 500자, userId ≤ 64자)·**점수 상한 3000m**·초기 reaction 0 검증, update는 `reactions`/`reactionTotal` +1만 허용, delete 금지
-- `userReactions`: read 허용, `shock/laugh/sad = true`만 기록, delete 금지
+- 쓰기는 모두 Anonymous Auth 로그인(`request.auth != null`)을 요구합니다.
+- `contents`: 누구나 read. create는 `userId == request.auth.uid`, 문서 ID `{uid}_{timestamp}` 형식, 필드 화이트리스트·타입·길이 검증(닉네임 한글 1~5자, content ≤ 500자)·**점수 상한 3000m**·초기 reaction 0 검증. update는 `reactions`/`reactionTotal` +1만 허용하며, 본인 글 공감 금지 + 같은 요청에서 `userReactions/{uid}_{contentId}`의 해당 반응이 새로 `true`가 될 때만 허용(1인 1반응). delete 금지
+- `userReactions`: 본인 문서(`{uid}_…`)만 단건 조회·작성, 목록 조회 금지, `shock/laugh/sad = true`만 기록, 기존 반응 제거·삭제 금지
 - 점수 상한 3000m은 게임 20초 × `SCORE_MULTIPLIER`(3) 기준 초당 50회 연타에 해당하는 여유값으로, 정상 플레이로는 도달할 수 없습니다. 게임 시간·배수를 바꾸면 규칙도 함께 조정해야 합니다.
-- Auth 미사용이므로 소유권(`request.auth.uid`) 검증은 불가합니다(App Check는 규모상 제외, 판단 근거는 [DEVELOPMENT.md](./DEVELOPMENT.md) §7.3). 상한 이내의 자작 기록 등록, userId 사칭, 공감 수 부풀리기, 요청 빈도 제한은 Rules로 막을 수 없으며 App Check 또는 Anonymous Auth 도입이 선행되어야 합니다.
+- 남은 한계: 저장소를 지우고 새 익명 계정을 만들면 반복 작성·공감이 가능하고, 상한 이내 자작 기록과 요청 빈도는 Rules로 막을 수 없습니다(App Check는 규모상 제외, 판단 근거는 [DEVELOPMENT.md](./DEVELOPMENT.md) §7.4).
 
 ---
 
@@ -281,14 +280,16 @@ sequenceDiagram
 
 ### 6.1 현재 방식
 
-1. **Vite static import** — `import img from '../assets/...'`로 빌드된 URL 또는 data URI를 얻음
-2. **인라인 임계값** — `vite.config.ts`에 별도 설정이 없어 Vite 기본값 `build.assetsInlineLimit = 4096B`가 적용됩니다. **4096B 미만은 base64로 JS에 인라인**되고, 그 이상만 별도 파일로 떨어집니다(2026-09-16 빌드 실측: 이미지 54개 중 39개 인라인 / 15개 파일)
-3. **렌더링** — `<img src={img}>` 또는 `background-image`가 실제로 적용될 때 브라우저가 이미지 요청/디코딩
-4. **Lottie** — splash.json import → `lottie-react` 컴포넌트 (Splash 전용)
-5. **Route lazy** — Rank, Content, SpecialThanks (`React.lazy`)
-6. **게임 step lazy** — KickEbul, GameResult (`Game.tsx`)
+1. **Vite static import** — `import img from '../assets/...'`로 빌드된 해시 URL을 얻음
+2. **인라인 없음** — `vite.config.ts`의 `build.assetsInlineLimit: 0`으로 모든 이미지를 별도 파일로 내보냅니다(크기에 따라 표시 시점이 갈리던 4KB 이원화 제거). `/assets/*`는 `vercel.json`에서 1년 `immutable` 캐시
+3. **사전 로딩** — `utils/preloadImages.ts`(`new Image()` + `decode()`, 실패해도 resolve)로 다음 화면 이미지를 미리 받음
+4. **렌더링** — `<img src={img}>` 또는 `background-image`. 주요 `<img>`에는 실측 `width`/`height`를 지정해 로드 전에도 레이아웃 확정
+5. **Lottie** — splash.json import → `lottie-react` 컴포넌트 (Splash 전용). `lottie-web`은 `vite.config.ts` alias로 eval 없는 `lottie_light` 빌드를 사용. 배경 이미지(485×900)는 JSON에서 분리해 `public/splash/bg.jpg`로 두고 `index.html`에서 `<link rel="preload">`
+6. **Route lazy** — Rank, Content, SpecialThanks (`React.lazy`)
+7. **게임 step lazy** — KickEbul, GameResult (`Game.tsx`)
+8. **폰트** — `galmuri` 패키지의 woff2 3종(Galmuri11 Regular/Bold, Galmuri9)을 `index.css`의 `@font-face`로 self-host
 
-> 인라인 여부가 4KB에서 갈리기 때문에 같은 화면의 이미지가 서로 다른 타이밍에 나타납니다. 증상·실측·개선안은 [ISSUE-IMAGE-LOADING.md](./ISSUE-IMAGE-LOADING.md)를 참고하세요.
+> 이미지 로딩 문제의 원인·조치·실측은 [ISSUE-IMAGE-LOADING.md](./ISSUE-IMAGE-LOADING.md)를 참고하세요.
 
 ### 6.2 에셋 디렉터리
 
@@ -299,27 +300,25 @@ sequenceDiagram
 | `assets/game/result/` | stage1~5.webp, blanket.png       |
 | `assets/tutorial/`    | door, room, bed 시퀀스           |
 | `assets/rank/`        | 1~3등, 공감 아이콘               |
-| `assets/lottie/`      | splash.json(사용), loading.json(현재 미사용) |
+| `assets/lottie/`      | splash.json (배경 이미지는 `public/splash/bg.jpg`) |
 | `assets/etc/`, `assets/icon/` | askBanner, hmm, error icon |
 
 ### 6.3 적용된 최적화
 
-- 게임 배경(`game.webp`)을 `new Image()` + `decode()`로 준비한 뒤 "게임 시작" 버튼 활성화 (`KickEbul.tsx:24-36`)
-- 결과 이미지(stage 5장 + blanket) 사전 디코딩으로 stage 전환 깜빡임 방지 (`GameResult.tsx:24-32`)
-- Loading을 Lottie(loading.json, 약 819KB)에서 CSS 스피너로 교체해 초기 번들에서 제거 (`Loading.tsx`)
+- 스플래시 재생(5초) 동안 튜토리얼 이미지 전체 선로딩 (`Splash.tsx`, `utils/tutorialImages.ts`), 스플래시는 배경 이미지 로드 후 재생
+- `Door`는 열린 문, `Bed`는 대사 이미지 전체, 고민 작성 모달은 배경 패턴 9종을 마운트 시 선로딩
+- 게임 배경(`game.webp`) 준비 후 "게임 시작" 버튼 활성화 (`KickEbul.tsx`)
+- 결과 화면은 첫 프레임(stage1 + blanket) 준비 후 비행 연출 시작, 나머지 stage는 이어서 사전 디코딩 (`GameResult.tsx`)
+- 모아보기 카드 아이콘 `loading="lazy"` + `decoding="async"`
+- Loading을 Lottie에서 CSS 스피너로 교체 (`Loading.tsx`)
 - 라우트 lazy(Rank·Content·SpecialThanks) + 게임 step lazy(KickEbul·GameResult)
-- Galmuri 폰트 CDN `preconnect` / `dns-prefetch` (`index.html`)
 
 ### 6.4 미적용 최적화
 
-- `<link rel="preload">` 없음 — 이미지 URL이 HTML에 없어 프리로드 스캐너가 선행 요청하지 못함
-- 목록 이미지 `loading="lazy"` 없음
-- `<img>`에 `width`/`height`·`aspect-ratio` 미지정 (로드 전 레이아웃 붕괴)
+- 스플래시 배경 외 이미지는 HTML 프리로드 없음 (해시 파일명이라 JS 실행 후 요청 — 스플래시 재생 중 선로딩으로 보완)
 - 이미지 빌드 최적화 플러그인 없음
-- `assetsInlineLimit` 미조정 (기본 4096B — §6.1 참고)
-- `manualChunks` 등 메인 chunk 분할 설정 없음 (`vite.config.ts`는 react 플러그인만 사용)
-- 튜토리얼 구간(`Door`의 dooropen, `Bed`의 대사 이미지)에는 사전 디코딩 없음
-- `assets/lottie/loading.json`(819KB)은 더 이상 참조되지 않는 잔여 파일
+- 벤더 chunk 분할 설정 없음
+- 폰트 woff2가 한글 전체 글리프(Galmuri11 약 505KB)라 서브셋 미적용
 
 > 번들 크기·인라인 비율은 추정이 아니라 `pnpm build` 산출물과 Network/Performance 측정으로 판단해야 합니다. 현재 실측치는 [DEVELOPMENT.md](./DEVELOPMENT.md) §5와 [ISSUE-IMAGE-LOADING.md](./ISSUE-IMAGE-LOADING.md) §3에 기록되어 있습니다.
 
@@ -360,8 +359,8 @@ sequenceDiagram
 - **설정:** `vercel.json` — SPA rewrite (`/(.*)` → `/`)
 - **빌드:** `tsc -b && vite build`
 - **환경 변수:** Firebase VITE\_\* 키 (Vercel 대시보드 설정, 키 목록은 `.env.example`)
-- **보안 헤더:** `vercel.json` — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP(현재 Report-Only). 전환 절차는 [DEVELOPMENT.md](./DEVELOPMENT.md) §7.3
-- **CI:** `.github/workflows/ci.yml` (GITHUB_TOKEN은 `contents: read` 최소 권한) — main/dev의 PR·push에서 `lint → build → test` 및 별도 job으로 `test:rules`(Java 17 + 에뮬레이터) 실행
+- **보안 헤더:** `vercel.json` — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, CSP(차단 모드). 상세는 [DEVELOPMENT.md](./DEVELOPMENT.md) §7.5
+- **CI:** `.github/workflows/ci.yml` (GITHUB_TOKEN은 `contents: read` 최소 권한) — main/dev의 PR·push에서 `lint → build → test` 및 별도 job으로 `test:rules`(Java 25 + 에뮬레이터) 실행
 
 ---
 
@@ -369,10 +368,8 @@ sequenceDiagram
 
 | 이슈                                   | 영향                                        | 문서                   |
 | -------------------------------------- | ------------------------------------------- | ---------------------- |
-| 메인 chunk 1,032KB (gzip 481KB)        | 초기 로드 비용 — splash.json·lottie-web 포함 | ROADMAP.md 성능 잔여   |
-| 이미지 로딩 타이밍 불균일 (4KB 인라인 이원화) | 모바일 첫 진입 시 이미지 팝인·레이아웃 점프 | ISSUE-IMAGE-LOADING.md |
 | 오디오 레이어 없음                     | 게임 몰입감 부족                            | AUDIO.md               |
-| Firebase Auth 미사용                   | Rules에서 소유권 검증 불가                  | ROADMAP.md Phase 4     |
+| 익명 계정 재생성 제한 없음             | 저장소 초기화로 반복 작성·공감 가능          | DEVELOPMENT.md §7.4    |
 | UGC 신고/삭제 경로 없음                | 운영 시 콘솔 수동 처리                      | ROADMAP.md Phase 4     |
 
 > 과거 이슈였던 전역 `touch-action`/`user-select`, `createdAt` 타입 불일치, 공감 중복 카운트는 해결됨(전역 CSS 제거, 타입 `Timestamp` 통일, `runTransaction` 적용).

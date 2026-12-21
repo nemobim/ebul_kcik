@@ -60,9 +60,6 @@ afterEach(() => {
 describe('session — 정상 localStorage 환경', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', makeLocalStorage({}))
-    vi.stubGlobal('crypto', {
-      randomUUID: () => '00000000-0000-4000-8000-000000000001',
-    })
   })
 
   it('setNickname/getNickname 왕복 저장·조회가 동작한다', async () => {
@@ -72,36 +69,22 @@ describe('session — 정상 localStorage 환경', () => {
     expect(session.getNickname()).toBe('테스터')
   })
 
-  it('ensureUniqueId는 최초 호출 시 uuid를 생성·저장하고, 이후 호출은 같은 값을 돌려준다', async () => {
+  it('setLastPlayId/getLastPlayId 왕복 저장·조회가 동작한다', async () => {
     const session = await loadSession()
-    const first = session.ensureUniqueId()
-    expect(first).toBe('00000000-0000-4000-8000-000000000001')
-    expect(session.getUniqueId()).toBe(first)
-    expect(session.ensureUniqueId()).toBe(first)
-  })
-
-  it('hasIdentity는 닉네임과 uniqueId가 모두 있을 때 true', async () => {
-    const session = await loadSession()
-    expect(session.hasIdentity()).toBe(false)
-    session.setNickname('n')
-    expect(session.hasIdentity()).toBe(false)
-    session.ensureUniqueId()
-    expect(session.hasIdentity()).toBe(true)
+    expect(session.getLastPlayId()).toBeNull()
+    session.setLastPlayId('uid_1')
+    expect(session.getLastPlayId()).toBe('uid_1')
   })
 })
 
 describe('session — localStorage 접근이 예외를 던지는 환경', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', makeThrowingLocalStorage())
-    vi.stubGlobal('crypto', {
-      randomUUID: () => '00000000-0000-4000-8000-000000000002',
-    })
   })
 
-  it('getNickname/getUniqueId/getLastPlayId는 예외 대신 null을 돌려준다', async () => {
+  it('getNickname/getLastPlayId는 예외 대신 null을 돌려준다', async () => {
     const session = await loadSession()
     expect(session.getNickname()).toBeNull()
-    expect(session.getUniqueId()).toBeNull()
     expect(session.getLastPlayId()).toBeNull()
   })
 
@@ -111,39 +94,5 @@ describe('session — localStorage 접근이 예외를 던지는 환경', () => 
     expect(() => session.setLastPlayId('doc-1')).not.toThrow()
     expect(session.getNickname()).toBe('메모리')
     expect(session.getLastPlayId()).toBe('doc-1')
-  })
-
-  it('ensureUniqueId는 저장이 실패해도 값을 반환하며, 같은 세션 내 재호출 시 동일 값을 유지한다', async () => {
-    const session = await loadSession()
-    const id = session.ensureUniqueId()
-    expect(id).toMatch(/^[0-9a-f-]{8,}/)
-    expect(session.ensureUniqueId()).toBe(id)
-  })
-})
-
-describe('session — crypto.randomUUID 미지원 환경', () => {
-  it('randomUUID가 없으면 getRandomValues 기반 RFC4122 v4 포맷을 생성한다', async () => {
-    vi.stubGlobal('localStorage', makeLocalStorage({}))
-    // getRandomValues만 지원. 결정적 바이트로 형식 검증
-    vi.stubGlobal('crypto', {
-      getRandomValues: <T extends ArrayBufferView>(buf: T): T => {
-        const view = buf as unknown as Uint8Array
-        for (let i = 0; i < view.length; i++) view[i] = i + 1
-        return buf
-      },
-    })
-    const session = await loadSession()
-    const id = session.ensureUniqueId()
-    // RFC4122 v4 정규식: xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx
-    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  })
-
-  it('crypto가 아예 없어도 timestamp+random 폴백으로 non-empty 문자열을 반환한다', async () => {
-    vi.stubGlobal('localStorage', makeLocalStorage({}))
-    vi.stubGlobal('crypto', undefined)
-    const session = await loadSession()
-    const id = session.ensureUniqueId()
-    expect(typeof id).toBe('string')
-    expect(id.length).toBeGreaterThan(0)
   })
 })

@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FirebaseError } from 'firebase/app'
 import { collection, doc, getCountFromServer, getDoc, getDocs, increment, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore'
-import { db } from '../firebase/firebaseClient'
+import { db, ensureSignedIn } from '../firebase/firebaseClient'
 import { TGameContent, TGameState, TSortType, TworryReaction } from '../types/game'
-import { session } from '../utils/session'
 import { toast } from '../utils/toast'
 import { parseGameContent } from '../utils/validateContent'
 
@@ -11,11 +11,16 @@ export const useSaveScore = () => {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ nickname, uniqueId, gameState, docId }: { nickname: string; uniqueId: string; gameState: TGameState; docId: string }) => {
+    /** 저장한 문서 ID를 반환한다 (내 순위 조회용으로 session에 기록) */
+    mutationFn: async ({ nickname, gameState }: { nickname: string; gameState: TGameState }) => {
+      const userId = await ensureSignedIn()
+      // 문서 ID 형식 {uid}_{timestamp}는 firestore.rules에서 검증한다
+      const docId = `${userId}_${Date.now()}`
+
       await setDoc(doc(db, 'contents', docId), {
         id: docId,
         user: nickname,
-        userId: uniqueId,
+        userId,
         score: gameState.score,
         worryLabel: gameState.worryLabel,
         content: gameState.content,
@@ -27,6 +32,7 @@ export const useSaveScore = () => {
         },
         reactionTotal: 0,
       })
+      return docId
     },
     // 저장 직후 랭킹/내 순위/모아보기 캐시를 무효화해 최신 데이터 반영
     onSuccess: () => {
@@ -98,9 +104,8 @@ export const useReactToContent = () => {
 
   return useMutation({
     mutationFn: async ({ contentId, contentUserId, reaction }: { contentId: string; contentUserId: string; reaction: TworryReaction }) => {
-      const userId = session.getUniqueId()
+      const userId = await ensureSignedIn()
 
-      if (!userId) throw new Error('유저 정보를 찾을 수 없습니다.')
       if (userId === contentUserId) throw new Error('본인 글에는 공감을 누를 수 없습니다.')
 
       const reactionRef = doc(db, 'userReactions', `${userId}_${contentId}`) // 유저 리액션 기록
@@ -120,6 +125,7 @@ export const useReactToContent = () => {
       })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['GAME_CONTENT'] }),
-    onError: (error: Error) => toast(error.message ?? '문제가 발생했습니다.'),
+    // 직접 던진 안내 문구만 그대로 보여주고, Firebase 내부 오류 문구(영문 코드)는 일반 안내로 대체한다
+    onError: (error: Error) => toast(error instanceof FirebaseError ? '공감을 처리하지 못했어요. 잠시 후 다시 시도해주세요.' : error.message || '문제가 발생했습니다.'),
   })
 }

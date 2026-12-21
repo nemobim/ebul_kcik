@@ -2,7 +2,7 @@
 
 **등록일:** 2026-09-16
 **대상:** 프로덕션 빌드(`dist/`, Vercel 배포본) / 모바일 브라우저
-**상태:** 원인 규명 완료, 수정 미적용
+**상태:** 조치 완료 (2026-12-21) — 실기기 체감 측정은 배포 후 진행 (§7)
 **GitHub 이슈:** [nemobim/ebul_kcik#8](https://github.com/nemobim/ebul_kcik/issues/8)
 
 ---
@@ -107,7 +107,7 @@ Vite의 기본값 `build.assetsInlineLimit = 4096 bytes`가 적용된 상태다(
 
 ```bash
 pnpm build
-npx serve dist            # 또는 pnpm preview
+pnpm preview
 ```
 
 1. Chrome DevTools → Network, "Fast 4G" 스로틀링 + Disable cache → `/tutorials` 진입
@@ -122,7 +122,7 @@ npx serve dist            # 또는 pnpm preview
 
 ---
 
-## 5. 개선 방향 (제안, 미적용)
+## 5. 개선 방향 (2026-12-21 전 항목 적용 — 결과는 §7)
 
 전면 개편이 아니라 **효과 대비 변경 범위가 작은 순서**로 나눠 적용하고, 각 단계마다 4장의 절차로 실측 비교할 것을 권장한다.
 
@@ -149,3 +149,29 @@ npx serve dist            # 또는 pnpm preview
 실제로는 4096B 미만 이미지 39개가 base64로 번들에 인라인되어 있다. 현재 §6.1에 `assetsInlineLimit` 기본값(4096B)과 인라인/파일 이원화가, §6.4에 미적용 최적화 목록이 기록되어 있으며, 본 문서를 참조하도록 연결해 두었다.
 
 관련 항목은 [ROADMAP.md](./ROADMAP.md) 「성능 잔여 항목」 7번, [PRD.md](./PRD.md) §7.2에도 연결되어 있다.
+
+---
+
+## 7. 조치 결과 (2026-12-21)
+
+| §5 항목 | 적용 내용 |
+| --- | --- |
+| 1 인라인 이원화 | `vite.config.ts` `build.assetsInlineLimit: 0` — 모든 이미지를 별도 파일로 통일 |
+| 2 크기 지정 | Door·Room·Bed·WorryDump·고민 아이콘·모아보기 카드 `<img>`에 실측 `width`/`height` + `h-auto` |
+| 3 사전 디코딩 | 공용 `utils/preloadImages.ts`. 스플래시 재생 중 튜토리얼 이미지 전체(`utils/tutorialImages.ts`), Door 열린 문, Bed 대사 이미지, 고민 모달 배경 패턴 9종 |
+| 4 HTML 프리로드 | 첫 화면 스플래시 배경만 `public/splash/bg.jpg`로 고정 경로화 후 `<link rel="preload">`. 나머지는 3번 선로딩으로 대체 |
+| 5 splash 경량화 | 내장 PNG(353KB base64)를 JSON에서 분리해 JPEG(57KB)로 교체, splash.json 372KB → 18KB. `lottie-web`은 eval 없는 `lottie_light`로 alias. 배경 로드 후 재생(2.5초 안전 타임아웃) |
+| 6 결과 첫 프레임 | `GameResult`가 stage1 + blanket 준비 후 비행 연출 시작 |
+| 7 중복 key | `stage-{n}` / `blanket-{n}`으로 분리 |
+
+추가: `/assets/*` 1년 `immutable` 캐시 헤더(`vercel.json`), 모아보기 카드 `loading="lazy"`, Galmuri 폰트 self-host(CDN 요청 체인 제거).
+
+빌드 실측 (같은 로컬 환경, 수정 전 → 후):
+
+| 항목 | 수정 전 | 수정 후 |
+| --- | --- | --- |
+| 메인 chunk `index-*.js` | 1,079KB (gzip 493KB) | 474KB (gzip 150KB) |
+| JS 안 base64 이미지 | 47건 | splash.json 내장 소형 PNG 3건(총 약 6KB)만 남음 |
+
+> 모바일 체감(LCP·CLS)은 로컬에 브라우저 측정 도구가 없어 수치화하지 못했다. 배포 후 §4 절차로 측정해 이 표에 추가할 것.
+

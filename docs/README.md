@@ -31,7 +31,7 @@
 
 ### 기술 스택 요약
 
-React 18.3 · TypeScript 5.9 · Vite 7.3 · TanStack Query 5.90 · Firebase 11.10 (Firestore) · Tailwind CSS 3.4 · Vitest 3.2
+React 18.3 · TypeScript 6.0 · Vite 8.4 · TanStack Query 5.108 · Firebase 13.5 (Firestore, Anonymous Auth) · Tailwind CSS 3.4 · Vitest 5.1
 
 > 패키지 매니저: **pnpm** (`pnpm@10.12.4`). 위 버전은 `pnpm-lock.yaml` 설치 기준이며, `package.json`은 caret 범위입니다.
 
@@ -39,22 +39,21 @@ React 18.3 · TypeScript 5.9 · Vite 7.3 · TanStack Query 5.90 · Firebase 11.1
 
 스플래시 → 튜토리얼(닉네임) → 고민 작성 → 5초 카운트다운 → 20초 연타 → 이불 날리기 → 랭킹/모아보기
 
-### 검증 상태 (2026-09-16)
+### 검증 상태 (2026-12-21)
 
 | 검사                  | 결과                                |
 | --------------------- | ----------------------------------- |
 | `pnpm run lint`       | 성공 (0 error / 0 warning)          |
-| `pnpm run build`      | 성공 (메인 chunk 1,032KB, 500KB 경고) |
-| `pnpm run test`       | 성공 (2 파일 / 5 테스트)            |
-| `pnpm run test:rules` | 성공 (25 케이스)                    |
+| `pnpm run build`      | 성공 (메인 chunk 474KB, gzip 150KB) |
+| `pnpm run test`       | 성공 (5 파일 / 18 테스트)           |
+| `pnpm run test:rules` | CI에서 검증 (로컬 Java 미설치)      |
 
 ### 알려진 주요 이슈
 
 - 오디오 미구현 (→ [AUDIO.md](./AUDIO.md))
-- 메인 chunk 1,032KB — splash.json(372KB)·lottie-web 포함, 번들 분할 미적용 (→ [ROADMAP.md](./ROADMAP.md) 「성능 잔여 항목」)
-- Firebase Auth 미사용 → Rules에서 소유권 검증 불가, UGC 신고·삭제 절차 없음 (→ [ROADMAP.md](./ROADMAP.md) Phase 4)
-- 인증·App Check 부재로 자작 기록·공감 부풀리기는 구조적으로 차단 불가 (→ [DEVELOPMENT.md](./DEVELOPMENT.md) §7)
-- 모바일에서 이미지가 제각각 로딩되고 레이아웃이 밀림 — 4KB 인라인 임계값 이원화가 주원인 (→ [ISSUE-IMAGE-LOADING.md](./ISSUE-IMAGE-LOADING.md))
+- UGC 신고·삭제 절차 없음 (→ [ROADMAP.md](./ROADMAP.md) Phase 4)
+- App Check 부재로 새 익명 계정을 만드는 방식의 반복 작성·공감은 차단 불가 (→ [DEVELOPMENT.md](./DEVELOPMENT.md) §7.4)
+- 익명 로그인 활성화 → 앱 배포 → Rules 배포 순서로 반영 필요 (→ [DEVELOPMENT.md](./DEVELOPMENT.md) §7.6)
 
 ### 최근 반영 (2026-09-16 대조 결과)
 
