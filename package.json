@@ -31,7 +31,7 @@
     "react-error-boundary": "^6.1.7",
     "react-hook-form": "^7.94.0",
     "react-router-dom": "^7.18.8",
-    "tailwind-merge": "^2.6.2"
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
